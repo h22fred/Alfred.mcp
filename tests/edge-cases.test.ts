@@ -471,7 +471,7 @@ describe("attendee external/internal classification", () => {
   });
 
   it("attendee classification logic: external vs internal split", () => {
-    // Simulate the exact logic from postMeetingClient.ts notifyPostMeetingCandidates
+    // Simulate external/internal attendee split using SN_INTERNAL_DOMAINS
     const attendees = [
       { name: "Alice", email: "alice@servicenow.com" },
       { name: "Bob", email: "bob@servicenow.com" },

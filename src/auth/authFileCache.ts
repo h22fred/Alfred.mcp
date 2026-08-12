@@ -9,15 +9,10 @@ interface CacheEntry {
   expiresAt: number;
 }
 
-type CacheKey = "dynamics" | "outlook" | "graphToken" | "teamsGraphToken" | "teamsSkypeToken" | "outlookRestToken";
+type CacheKey = "dynamics";
 
 interface CacheFile {
   dynamics?: CacheEntry;
-  outlook?: CacheEntry;
-  graphToken?: CacheEntry;
-  teamsGraphToken?: CacheEntry;
-  teamsSkypeToken?: CacheEntry;
-  outlookRestToken?: CacheEntry;
 }
 
 let _memCache: CacheFile | null = null;

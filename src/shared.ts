@@ -362,12 +362,19 @@ export async function runUpdateAlfred(
 
   try {
     const cron = execFileSync("crontab", ["-l"], { encoding: "utf8", timeout: 5_000 });
-    if (cron.includes("/scripts/hygiene-sweep.mjs") || cron.includes("/scripts/post-meeting-sweep.mjs")) {
+    // post-meeting-sweep is retired — meeting review now runs live in Claude via the
+    // Microsoft 365 connector (it can't work headlessly from cron; see README).
+    const hasLegacyPath = cron.includes("/scripts/hygiene-sweep.mjs");
+    const hasRetiredJob = cron.includes("post-meeting-sweep");
+    if (hasLegacyPath || hasRetiredJob) {
       const fixed = cron
-        .replace(/\/scripts\/hygiene-sweep\.mjs/g, "/setup/hygiene-sweep.mjs")
-        .replace(/\/scripts\/post-meeting-sweep\.mjs/g, "/setup/post-meeting-sweep.mjs");
+        .split("\n")
+        .filter(line => !line.includes("post-meeting-sweep"))
+        .join("\n")
+        .replace(/\/scripts\/hygiene-sweep\.mjs/g, "/setup/hygiene-sweep.mjs");
       execFileSync("crontab", ["-"], { input: fixed, timeout: 5_000 });
-      progress("🔧 Migrated cron job paths (scripts/ → setup/)");
+      const notes = [hasLegacyPath && "migrated cron paths (scripts/ → setup/)", hasRetiredJob && "removed retired meeting-review cron job"].filter(Boolean);
+      progress(`🔧 ${notes.join("; ")}`);
     }
   } catch (e) { process.stderr.write(`[alfred:warn] cron migration failed: ${e instanceof Error ? e.message : String(e)}\n`); }
 

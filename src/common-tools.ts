@@ -56,10 +56,8 @@ import {
   type EngagementDescription,
 } from "./tools/dynamicsClient.js";
 import { ensureAlfred, exitAlfred, restartAlfred, clearAuthCache } from "./auth/tokenExtractor.js";
-import { clearGraphTokenCache } from "./tools/outlookClient.js";
 import { postTeamsNotification, setTeamsWebhook } from "./tools/teamsClient.js";
 import { runHygieneSweep, formatHygieneReport } from "./tools/hygieneClient.js";
-import { detectPostMeetingEngagements, notifyPostMeetingCandidates } from "./tools/postMeetingClient.js";
 import { detectStalledDeals } from "./tools/stallClient.js";
 import {
   loadExclusions, formatExclusions,
@@ -115,7 +113,7 @@ export function registerCommonTools(
   // ---------------------------------------------------------------------------
   server.tool(
     "open_chrome_debug",
-    `Launch Alfred (browser) if it's not already running. Opens Dynamics and Teams tabs automatically.
+    `Launch Alfred (browser) if it's not already running. Opens the Dynamics tab automatically.
 
 IMPORTANT: Call this tool AUTOMATICALLY — without asking the user — whenever any tool fails with an error mentioning:
 - "Alfred not running"
@@ -123,14 +121,13 @@ IMPORTANT: Call this tool AUTOMATICALLY — without asking the user — whenever
 - "No page targets"
 - "CDP" or "debug port"
 - "stale" or "session"
-- "Could not capture Graph token"
 - "401" or "unauthorized"
 - "not logged in" or "not logged into"
 
 This tool also clears all cached auth tokens, so call it proactively if you suspect a stale session.
 
 IMPORTANT AFTER CALLING THIS TOOL:
-- Tell the user: "Alfred is open — please log into Dynamics and Teams, then let me know when you're ready."
+- Tell the user: "Alfred is open — please log into Dynamics, then let me know when you're ready."
 - STOP and wait for the user to confirm they are logged in before retrying any other tool.
 - Do NOT automatically retry the original tool — the user must log in first.`,
     {},
@@ -138,10 +135,9 @@ IMPORTANT AFTER CALLING THIS TOOL:
       const progress = makeProgress(server);
       // Clear all token caches — ensures fresh auth after any browser restart
       clearAuthCache();
-      clearGraphTokenCache();
       await ensureAlfred(progress);
       const notice = getMs365MigrationNotice();
-      const baseMsg = "✅ Alfred is open. Please log into Dynamics and Teams in the browser window, then tell me when you're ready and I'll continue.";
+      const baseMsg = "✅ Alfred is open. Please log into Dynamics in the browser window, then tell me when you're ready and I'll continue.";
       return {
         content: [{ type: "text", text: notice ? `${notice}\n\n---\n\n${baseMsg}` : baseMsg }],
       };
@@ -164,7 +160,6 @@ After exiting, all cached auth tokens are cleared. The user will need to relaunc
     {},
     async () => {
       const progress = makeProgress(server);
-      clearGraphTokenCache();
       const wasRunning = await exitAlfred(progress);
       return {
         content: [{ type: "text", text: wasRunning
@@ -192,10 +187,9 @@ The Alfred icon is preserved on relaunch.`,
     {},
     async () => {
       const progress = makeProgress(server);
-      clearGraphTokenCache();
       await restartAlfred(progress);
       return {
-        content: [{ type: "text", text: "✅ Alfred restarted. Please log into Dynamics, Outlook and Teams in the new window, then tell me when you're ready." }],
+        content: [{ type: "text", text: "✅ Alfred restarted. Please log into Dynamics in the new window, then tell me when you're ready." }],
       };
     }
   );
@@ -1400,48 +1394,4 @@ reconnects to the correct Dynamics instance.`,
     }
   );
 
-  // ---------------------------------------------------------------------------
-  // Tool: detect_post_meeting_engagements
-  // ---------------------------------------------------------------------------
-  server.tool(
-    "detect_post_meeting_engagements",
-    `Scan recently ended Teams meetings, fetch transcripts where available, and return structured candidates for engagement creation.
-
-After calling this tool, analyse each candidate and:
-1. Determine the engagement type (Discovery / Demo / Tech Win etc.) from the transcript/subject
-2. Extract use_case, key_points, next_actions, risks, stakeholders
-3. Confirm the matched opportunity with the user
-4. Ask for approval before calling create_engagement
-
-If a transcript is available it will be included — use it to pre-fill the engagement description.
-If no transcript, use the meeting subject, attendees and calendar notes for best-effort pre-fill.
-
-CROSS-REFERENCE: For each matched account, use Data_Analytics_Connection account_insights to pull customer health, product subscriptions, and license utilization. This gives context for writing up the engagement — what the customer owns, how much they use it, and any risk signals.`,
-    {
-      hours_back: z.number().optional().describe("How many hours back to scan for ended meetings (default 24)"),
-      search:     z.string().optional().describe("Optional keyword to filter meeting subjects (e.g. 'Fabrikam', 'Acme Corp')"),
-      post_to_teams: z.boolean().optional().describe("Post a summary card per candidate to Teams (requires configure_teams_webhook). Default false."),
-    },
-    async ({ hours_back, search, post_to_teams }) => {
-      const progress = makeProgress(server);
-      const candidates = await detectPostMeetingEngagements({ hoursBack: hours_back, search }, progress);
-
-      if (candidates.length === 0) {
-        return { content: [{ type: "text", text: "No ended online meetings found in the specified window." }] };
-      }
-
-      // Post to Teams if requested
-      if (post_to_teams) {
-        await notifyPostMeetingCandidates(candidates, DYNAMICS_HOST, progress);
-      }
-
-      // Strip raw calendarEvent (large Graph API blob Claude doesn't need) and truncate transcripts
-      const slim = candidates.map(({ calendarEvent: _raw, transcript, ...c }) => ({
-        ...c,
-        ...(transcript ? { transcript: transcript.length > 4000 ? transcript.slice(0, 4000) + "\n…[truncated]" : transcript } : {}),
-      }));
-
-      return { content: [{ type: "text", text: externalData("Teams calendar + transcripts", slim) }] };
-    }
-  );
 }

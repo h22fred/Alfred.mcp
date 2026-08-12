@@ -55,7 +55,6 @@ describe("SC / Sales tool parity", () => {
     "run_hygiene_sweep",
     "manage_hygiene_exclusions",
     "find_stalled_deals",
-    "detect_post_meeting_engagements",
     "search_accounts",
     "get_account",
     "get_product",
@@ -339,13 +338,6 @@ describe("import consistency", () => {
     const salesSrc = readSource("src/sales/index.ts");
     const commonSrc = readSource("src/common-tools.ts");
     expect(salesSrc + commonSrc).toContain("clearAuthCache");
-  });
-
-  it("sales server imports clearGraphTokenCache", () => {
-    // clearGraphTokenCache may live in common-tools.ts (shared) rather than sales/index.ts
-    const salesSrc = readSource("src/sales/index.ts");
-    const commonSrc = readSource("src/common-tools.ts");
-    expect(salesSrc + commonSrc).toContain("clearGraphTokenCache");
   });
 
   it("both servers import from shared module", () => {

@@ -106,7 +106,7 @@ $f="$env:TEMP\Setup_Windows.bat"; Invoke-WebRequest -Uri "https://raw.githubuser
   - SC variant: **SC** / **SSC** / **Manager**
   - Sales variant: **AE** / **Sales Specialist** / **Manager**
 - **Engagement types** — which milestones you track
-- **Automated checks** — optional weekly hygiene sweep + meeting review (you can skip entirely or configure each one)
+- **Automated checks** — optional weekly hygiene sweep (you can skip it entirely)
 
 ### Roles explained
 
@@ -136,7 +136,20 @@ After that, `update_alfred` in Claude will work for all future updates.
 ## Every session
 
 1. Open Claude Desktop — Alfred's browser launches automatically in the background
-2. **First time (and ~every 8 hours when tokens expire):** log into Dynamics and Teams (SSO) in the Alfred browser window — the browser appears briefly, then closes automatically once auth is complete
+2. **First time (and ~every 8 hours when tokens expire):** log into Dynamics in the Alfred browser window — the browser appears briefly, then closes automatically once auth is complete
+
+---
+
+## Post-meeting engagement review
+
+There's no dedicated Alfred tool for this — Claude does it directly by combining the Microsoft 365 connector with Alfred's Dynamics tools:
+
+1. **Find last week's meetings** — M365 connector's `outlook_calendar_search` (filter to online meetings that have ended)
+2. **Pull transcripts** — M365 connector's `read_resource` with a `meeting-transcript:///events/{joinUrlToken}` URI (the token comes from the `meetingTranscriptUrl` field on the calendar event)
+3. **Match to opportunities** — Alfred's `list_opportunities` / `search_my_opportunities`, matched by attendee domain, subject, or organizer
+4. **Propose engagements** — Claude drafts engagement type, use case, next actions, etc. from the transcript, confirms the matched opportunity with you, then calls Alfred's `create_engagement`
+
+Just ask something like *"Review my meetings from last week and flag which ones need a new or updated engagement"* — Claude will run this whole flow.
 
 ---
 
@@ -150,7 +163,7 @@ Which accounts are missing a Technical Win?
 Assess the Tech Win for Acme Corp
 Create a Discovery engagement for Contoso from my Tuesday meeting
 Mark the Acme Tech Win as complete
-Detect post-meeting engagements from this week
+Review my meetings from last week and flag which ones need a new or updated engagement
 Delete the cancelled Demo engagement on Fabrikam
 Show me Stéphane's open pipeline
 Create a Discovery placeholder on behalf of Stéphane for the Acme opp
@@ -182,24 +195,23 @@ Auth flow:
 
 ## Automated jobs
 
-During installation you're asked if you want automated checks. If yes, Alfred sets up two recurring jobs (both individually optional):
+During installation you're asked if you want an automated weekly hygiene sweep:
 
 | When | What |
 |------|------|
 | **Monday 9:30am** (default) | CRM hygiene sweep — checks all open opportunities for missing milestones, posts a summary card to Teams |
-| **Friday 2:00pm** (default) | Meeting review — scans this week's calendar, matches meetings to open opportunities, suggests engagements to log |
 
-Both jobs run silently in the background. If Alfred isn't running or your Dynamics session has expired, they post a Teams reminder instead of failing silently.
+Runs silently in the background. If Alfred isn't running or your Dynamics session has expired, it posts a Teams reminder instead of failing silently.
 
-To run manually at any time:
+(There used to be a Friday cron job for post-meeting engagement review — retired, since it ran headless and couldn't use the Microsoft 365 connector, which only works inside a live Claude Desktop conversation. See [Post-meeting engagement review](#post-meeting-engagement-review) above — Claude now does this live, on request, using M365 + Alfred together.)
+
+To run the hygiene sweep manually at any time:
 ```bash
 # macOS — SC variant
 node ~/Documents/alfred.sc/setup/hygiene-sweep.mjs
-node ~/Documents/alfred.sc/setup/post-meeting-sweep.mjs
 
 # macOS — Sales variant
 node ~/Documents/alfred.sales/setup/hygiene-sweep.mjs
-node ~/Documents/alfred.sales/setup/post-meeting-sweep.mjs
 ```
 
 To change the schedule:
@@ -209,7 +221,6 @@ crontab -e
 
 # Windows — use Task Scheduler or:
 schtasks /query /tn "Alfred-HygieneSweep"
-schtasks /query /tn "Alfred-MeetingReview"
 ```
 
 Config lives in `~/.alfred-config.json`.
@@ -228,7 +239,6 @@ The Teams webhook is optional but recommended — it's what allows Alfred to pos
 
 **What Alfred posts:**
 - Monday hygiene sweep results — list of opportunities with missing milestones
-- Friday meeting review — suggested engagements to log
 - Auth reminders — if your Dynamics session has expired before an automated job runs
 
 The webhook URL is stored in `~/.alfred-config.json` on your machine only and is never sent anywhere except to post cards to your Teams channel.
@@ -280,7 +290,7 @@ Automated audit run via [Ruflo](https://github.com/h22fred/ruflo) on 2026-05-21:
 | **Credentials** | Never stored. Alfred reads your existing browser session via Playwright — no passwords, no API keys |
 | **Tokens** | Cached to disk and memory — survive Claude Desktop restarts without re-login |
 | **Config file** | `~/.alfred-config.json` — your machine only, permissions 600 |
-| **External calls** | Only to your own Dynamics 365, Microsoft Graph (Outlook/Teams), and your Teams webhook |
+| **External calls** | Only to your own Dynamics 365 and your Teams webhook (Outlook/Teams/calendar access goes through the Microsoft 365 connector, not Alfred) |
 | **No telemetry** | Alfred sends nothing to third parties |
 
 ### Installer verification

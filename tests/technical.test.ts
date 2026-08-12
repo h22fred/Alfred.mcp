@@ -15,77 +15,10 @@ function readSource(path: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// Token management
-// ---------------------------------------------------------------------------
-describe("token management", () => {
-  const outlookSrc = readSource("src/tools/outlookClient.ts");
-  const teamsSrc = readSource("src/tools/teamsClient.ts");
-
-  it("Outlook token has cache with expiry", () => {
-    expect(outlookSrc).toContain("TOKEN_CACHE_FALLBACK_MS");
-    expect(outlookSrc).toContain("TOKEN_REFRESH_MARGIN_MS");
-    expect(outlookSrc).toContain("expiresAt");
-  });
-
-  it("Teams token has cache with expiry", () => {
-    expect(teamsSrc).toContain("TOKEN_CACHE_FALLBACK_MS");
-    expect(teamsSrc).toContain("TOKEN_REFRESH_MARGIN_MS");
-    expect(teamsSrc).toContain("teamsTokenCache");
-  });
-
-  it("clearGraphTokenCache resets Outlook token", () => {
-    expect(outlookSrc).toContain("export function clearGraphTokenCache");
-    expect(outlookSrc).toContain("tokenCache = null");
-  });
-
-  it("Teams MSAL extraction checks for Chat.Read scope", () => {
-    expect(teamsSrc).toContain("Chat.Read");
-    expect(teamsSrc).toContain("hasScope");
-  });
-
-  it("Teams graphFetch clears cache on scope permission errors", () => {
-    expect(teamsSrc).toContain("Missing scope permissions");
-    expect(teamsSrc).toContain("teamsTokenCache = null");
-  });
-
-  it("Outlook Playwright fallback reuses existing tabs", () => {
-    expect(outlookSrc).toContain("getAlfredPages");
-    expect(outlookSrc).not.toMatch(/const page = await ctx\.newPage\(\);[\s]*let captured/);
-  });
-
-  it("Teams silent auth cleans up temporary tab", () => {
-    expect(teamsSrc).toContain("page.close()");
-  });
-
-  it("Teams chats use Skype messaging API (not Graph Chat.Read)", () => {
-    // getTeamsChats must use the Skype token, not Graph
-    expect(teamsSrc).toContain("acquireSkypeToken");
-    expect(teamsSrc).toContain("skypetoken_asm");
-    expect(teamsSrc).toContain("ng.msg.teams.microsoft.com");
-    // Must handle auth header correctly (not Bearer, uses "Authentication: skypetoken=")
-    expect(teamsSrc).toContain("Authentication");
-    expect(teamsSrc).toContain("skypetoken=");
-  });
-
-  it("Teams Skype token cache clears on auth failure", () => {
-    expect(teamsSrc).toContain("skypeTokenCache = null");
-    expect(teamsSrc).toContain('clearCachedAuthFile("teamsSkypeToken")');
-  });
-
-  it("Teams transcripts search OneDrive instead of onlineMeetings API", () => {
-    expect(teamsSrc).toContain("Meeting Transcript");
-    expect(teamsSrc).toContain("/me/drive/root/search");
-    expect(teamsSrc).toContain("isOnlineMeeting");
-  });
-});
-
-// ---------------------------------------------------------------------------
 // Auth resilience — ensureAlfred, login detection, refresh margins
 // ---------------------------------------------------------------------------
 describe("auth resilience", () => {
   const tokenExtSrc = readSource("src/auth/tokenExtractor.ts");
-  const outlookSrc = readSource("src/tools/outlookClient.ts");
-  const teamsSrc = readSource("src/tools/teamsClient.ts");
 
   it("ensureAlfred uses soft cache clear (memory only, preserves file cache)", () => {
     expect(tokenExtSrc).toContain("clearMemoryAuthCache");
@@ -115,45 +48,6 @@ describe("auth resilience", () => {
   it("isAlfredgable checks Playwright context health to avoid false negatives", () => {
     expect(tokenExtSrc).toContain("isContextAlive");
     expect(tokenExtSrc).toContain("_context.cookies");
-  });
-
-  it("Outlook detects login-page redirect and surfaces clear error", () => {
-    expect(outlookSrc).toContain("login.microsoftonline.com");
-    expect(outlookSrc).toContain("login.live.com");
-    expect(outlookSrc).toContain("session has expired");
-  });
-
-  it("Outlook MSAL extraction scans for AccessToken entries with flexible field names", () => {
-    expect(outlookSrc).toContain("credentialType");
-    expect(outlookSrc).toContain("accesstoken");
-    expect(outlookSrc).toContain("isJwt");
-  });
-
-  it("Outlook REST token cache uses refresh margin before expiry", () => {
-    expect(outlookSrc).toContain("outlookRestTokenCache.expiresAt - TOKEN_REFRESH_MARGIN_MS");
-    expect(outlookSrc).toContain("fileCached.expiresAt - TOKEN_REFRESH_MARGIN_MS");
-  });
-
-  it("Teams Graph token cache uses refresh margin before expiry", () => {
-    expect(teamsSrc).toContain("teamsTokenCache.expiresAt - TOKEN_REFRESH_MARGIN_MS");
-    expect(teamsSrc).toContain("fileCached.expiresAt - TOKEN_REFRESH_MARGIN_MS");
-  });
-
-  it("Teams CDP health check uses async isAlfredgable", () => {
-    expect(teamsSrc).toContain("isAlfredgable");
-    expect(teamsSrc).toContain("await isAlfredgable()");
-  });
-
-  it("Playwright fallbacks do NOT call browser.close() to preserve Alfred browser", () => {
-    // Context lifecycle is managed by exitAlfred/restartAlfred only
-    expect(outlookSrc).not.toContain("await browser.close()");
-    expect(outlookSrc).not.toContain("browser.close()");
-    expect(teamsSrc).not.toContain("await browser.close()");
-  });
-
-  it("MSAL extraction logs errors for diagnostics", () => {
-    expect(outlookSrc).toContain("MSAL extraction failed");
-    expect(teamsSrc).toContain("Teams MSAL extraction failed");
   });
 });
 
@@ -195,17 +89,6 @@ describe("error handling patterns", () => {
 
   it("cancelled engagement duplicate suggests reopen", () => {
     expect(dynamicsSrc).toContain("Reopen the existing one instead of creating a duplicate");
-  });
-
-  it("Teams graphFetch handles 429 with backoff", () => {
-    const teamsSrc = readSource("src/tools/teamsClient.ts");
-    expect(teamsSrc).toContain("429");
-    expect(teamsSrc).toContain("_retryCount");
-  });
-
-  it("Teams scope error gives actionable guidance", () => {
-    const teamsSrc = readSource("src/tools/teamsClient.ts");
-    expect(teamsSrc).toContain("Azure AD app registration with admin consent");
   });
 });
 
@@ -438,35 +321,6 @@ describe("engagement link construction", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Token extraction — CDP and Playwright fallbacks
-// ---------------------------------------------------------------------------
-describe("token extraction fallbacks", () => {
-  const outlookSrc = readSource("src/tools/outlookClient.ts");
-  const teamsSrc = readSource("src/tools/teamsClient.ts");
-
-  it("Outlook CDP extraction tries multiple tab types with safe URL matching", () => {
-    expect(outlookSrc).toContain("urlHostMatches");
-    // URL matching must use urlHostMatches, not .includes — but JWT audience checks (aud.includes) are fine
-    const lines = outlookSrc.split("\n");
-    const badUrlMatches = lines.filter(line =>
-      /\.includes\(["']outlook\.office\.com["']\)/.test(line) && !line.includes("aud")
-    );
-    expect(badUrlMatches).toHaveLength(0);
-  });
-
-  it("Teams MSAL extraction decodes JWT to check scopes", () => {
-    expect(teamsSrc).toContain("decodeToken");
-    expect(teamsSrc).toContain("isGraphToken");
-    expect(teamsSrc).toContain("hasScope");
-  });
-
-  it("Teams silent auth creates a fresh page when needed", () => {
-    // Teams silent auth opens a new Playwright page for token acquisition
-    expect(teamsSrc).toContain("await ctx.newPage()");
-  });
-});
-
-// ---------------------------------------------------------------------------
 // exitAlfred / restartAlfred lifecycle
 // ---------------------------------------------------------------------------
 describe("exitAlfred and restartAlfred lifecycle", () => {
@@ -530,30 +384,8 @@ describe("exitAlfred and restartAlfred lifecycle", () => {
 // Performance improvements — structural verification
 // ---------------------------------------------------------------------------
 describe("performance improvements", () => {
-  const outlookSrc   = readSource("src/tools/outlookClient.ts");
-  const teamsSrc     = readSource("src/tools/teamsClient.ts");
   const dynamicsSrc  = readSource("src/tools/dynamicsClient.ts");
   const authCacheSrc = readSource("src/auth/authFileCache.ts");
-
-  it("listMailFolders uses Promise.allSettled for parallel child folder fetching", () => {
-    const fetchFn = outlookSrc.slice(outlookSrc.indexOf("const fetchChildren"));
-    expect(fetchFn).toContain("Promise.allSettled");
-    // Must not iterate over parents sequentially with await
-    expect(fetchFn).not.toContain("for (const parent of withChildren)");
-  });
-
-  it("getTeamsChats uses Promise.allSettled for parallel message fetching", () => {
-    const fn = teamsSrc.slice(teamsSrc.indexOf("if (opts.includeMessages)"));
-    expect(fn).toContain("Promise.allSettled");
-    // Must not fetch messages with a simple for-of loop
-    expect(fn).not.toContain("for (const chat of chats)");
-  });
-
-  it("checkForAlfredUpdate caches its result to avoid repeated execFileSync calls", () => {
-    const fn = outlookSrc.slice(outlookSrc.indexOf("function checkForAlfredUpdate"));
-    expect(fn).toContain("_updateHintCache");
-    expect(fn).toContain("_updateHintCache !== null");
-  });
 
   it("authFileCache uses an in-memory singleton to avoid repeated disk reads", () => {
     expect(authCacheSrc).toContain("_memCache");

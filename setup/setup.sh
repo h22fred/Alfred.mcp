@@ -454,7 +454,7 @@ echo ""
 if [ "$CI_MODE" = "1" ]; then
   WANT_AUTOMATION="n"
 else
-  printf "▶ Would you like to set up automated weekly checks (hygiene sweep, meeting review)? [y/N]: "
+  printf "▶ Would you like to set up an automated weekly hygiene sweep? [y/N]: "
   read -r WANT_AUTOMATION </dev/tty
 fi
 
@@ -483,8 +483,6 @@ parse_time() {
 
 HYGIENE_CRON=""
 HYGIENE_SCHEDULE_DESC=""
-MEETING_CRON=""
-MEETING_SCHEDULE_DESC=""
 
 case "$WANT_AUTOMATION" in
   [yY]*)
@@ -538,55 +536,6 @@ case "$WANT_AUTOMATION" in
         chmod 600 "$HOME/.alfred-hygiene.log"
         ;;
     esac
-
-    # --- Meeting review ---
-    if [ "$CI_MODE" = "1" ]; then
-      INSTALL_MEETING="n"
-    else
-      printf "   Install meeting review (matches this week's meetings to open opps)? [Y/n]: "
-      read -r INSTALL_MEETING </dev/tty
-    fi
-
-    case "$INSTALL_MEETING" in
-      [nN]*) echo "   ⏭  Meeting review skipped" ;;
-      *)
-        if [ "$CI_MODE" = "1" ]; then
-          MEETING_DAY="Friday"
-        else
-          printf "   Run on which day?       [Friday]: "
-          read -r MEETING_DAY </dev/tty
-        fi
-        MEETING_DAY="${MEETING_DAY:-Friday}"
-        MEETING_CRON_DAY=$(day_to_cron "$MEETING_DAY")
-        while [ -z "$MEETING_CRON_DAY" ]; do
-          if [ "$CI_MODE" = "1" ]; then
-            MEETING_DAY="Friday"
-          else
-            printf "   Unknown day — try again [Friday]: "
-            read -r MEETING_DAY </dev/tty
-          fi
-          MEETING_DAY="${MEETING_DAY:-Friday}"
-          MEETING_CRON_DAY=$(day_to_cron "$MEETING_DAY")
-        done
-
-        if [ "$CI_MODE" = "1" ]; then
-          MEETING_TIME="14:00"
-        else
-          printf "   Run at what time? (HH:MM 24h) [14:00]: "
-          read -r MEETING_TIME </dev/tty
-        fi
-        MEETING_TIME="${MEETING_TIME:-14:00}"
-        parse_time "$MEETING_TIME"
-        MEETING_HOUR=$T_HOUR; MEETING_MIN=$T_MIN
-
-        MEETING_SCHEDULE_DESC="$MEETING_DAY at $MEETING_TIME"
-        ROTATE_LOG2="f=\$HOME/.alfred-meetings.log; [ -f \"\$f\" ] && [ \$(wc -c < \"\$f\") -gt 1048576 ] && tail -500 \"\$f\" > \"\$f.tmp\" && mv \"\$f.tmp\" \"\$f\""
-        MEETING_CMD="$NODE_PATH $REPO_DIR/setup/post-meeting-sweep.mjs >> $HOME/.alfred-meetings.log 2>&1"
-        MEETING_CRON="$MEETING_MIN $MEETING_HOUR * * $MEETING_CRON_DAY $ROTATE_LOG2; $MEETING_CMD"
-        touch "$HOME/.alfred-meetings.log"
-        chmod 600 "$HOME/.alfred-meetings.log"
-        ;;
-    esac
     ;;
   *)
     echo "   ⏭  Automated checks skipped — you can set these up later by re-running setup"
@@ -604,14 +553,11 @@ $HYGIENE_CRON"
   echo "   ✅ Hygiene sweep scheduled: $HYGIENE_SCHEDULE_DESC"
 fi
 
-if [ -n "$MEETING_CRON" ]; then
-  UPDATED_CRON=$(echo "$UPDATED_CRON" | grep -v "post-meeting-sweep")
-  UPDATED_CRON="$UPDATED_CRON
-$MEETING_CRON"
-  echo "   ✅ Meeting review scheduled: $MEETING_SCHEDULE_DESC"
-fi
+# Remove any stale post-meeting-sweep entry from a previous install (feature retired —
+# meeting review now runs live in Claude via the Microsoft 365 connector, see README)
+UPDATED_CRON=$(echo "$UPDATED_CRON" | grep -v "post-meeting-sweep")
 
-if [ -n "$HYGIENE_CRON" ] || [ -n "$MEETING_CRON" ]; then
+if [ -n "$HYGIENE_CRON" ] || [ "$UPDATED_CRON" != "$CURRENT_CRON" ]; then
   echo "$UPDATED_CRON" | crontab - 2>/dev/null || echo "   ⚠️  Could not update crontab — run 'crontab -e' manually to add scheduled tasks"
 fi
 
@@ -628,13 +574,12 @@ echo "  Get started:"
 echo "  ─────────────"
 echo "  1. Restart Claude Desktop"
 echo "  2. Ask Claude anything — Alfred will open a browser window automatically"
-echo "  3. Log into Dynamics, Outlook and Teams the first time (never again after that)"
+echo "  3. Log into Dynamics the first time (never again after that)"
 echo "  4. Done — ask Claude about opportunities, calendar, hygiene sweep!"
 echo ""
-if [ -n "$HYGIENE_SCHEDULE_DESC" ] || [ -n "$MEETING_SCHEDULE_DESC" ]; then
+if [ -n "$HYGIENE_SCHEDULE_DESC" ]; then
   echo "  Automated jobs:"
-  [ -n "$HYGIENE_SCHEDULE_DESC" ] && echo "  • $HYGIENE_SCHEDULE_DESC — CRM hygiene sweep"
-  [ -n "$MEETING_SCHEDULE_DESC"  ] && echo "  • $MEETING_SCHEDULE_DESC — Weekly meeting review"
+  echo "  • $HYGIENE_SCHEDULE_DESC — CRM hygiene sweep"
   if [ -n "$EXISTING_WEBHOOK" ] || [ -n "$NEW_WEBHOOK" ]; then
     echo "  Results will be posted to your Teams channel."
   else

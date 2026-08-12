@@ -7,7 +7,6 @@ import { DYNAMICS_HOST } from "../config.js";
 import { loadCachedAuth, saveCachedAuth, clearCachedAuthFile } from "./authFileCache.js";
 
 const DYNAMICS_URL = DYNAMICS_HOST;
-const OUTLOOK_URLS = ["https://outlook.cloud.microsoft", "https://outlook.cloud.microsoft.com", "https://outlook.office.com", "https://outlook.office365.com"];
 const COOKIE_REFRESH_MARGIN_MS = 5 * 60 * 1000;
 
 const PROFILE_DIR = `${process.env.HOME}/.alfred-pw`;
@@ -21,11 +20,9 @@ interface CachedAuth {
 }
 
 let cachedAuth: CachedAuth | null = null;
-let cachedOutlookAuth: CachedAuth | null = null;
 
 // Dedup concurrent auth refreshes — only one inflight request at a time
 let inflightDynamics: Promise<string> | null = null;
-let inflightOutlook: Promise<string> | null = null;
 
 export type ProgressFn = (msg: string) => void;
 
@@ -81,16 +78,13 @@ function patchChromiumName(): void {
 /** Clear in-memory auth state only (file cache survives for cross-restart resilience). */
 export function clearMemoryAuthCache(): void {
   cachedAuth = null;
-  cachedOutlookAuth = null;
   inflightDynamics = null;
-  inflightOutlook = null;
 }
 
 /** Full wipe — in-memory + file cache. Only call on confirmed 401/403. */
 export function clearAuthCache(): void {
   clearMemoryAuthCache();
   clearCachedAuthFile("dynamics");
-  clearCachedAuthFile("outlook");
 }
 
 /** Health check — tries to call cookies on context; nulls it out on any error. */
@@ -150,12 +144,6 @@ async function openDefaultTabs(ctx: BrowserContext): Promise<void> {
 export async function getAlfredContext(): Promise<BrowserContext> {
   if (_context && await isContextAlive()) return _context;
   throw new Error("Alfred browser is not running. It launches automatically — restart Claude Desktop to trigger it.");
-}
-
-/** Returns all open pages from the live context. Throws if not running. */
-export async function getAlfredPages() {
-  const ctx = await getAlfredContext();
-  return ctx.pages();
 }
 
 /** Stop the Alfred browser gracefully. */
@@ -304,71 +292,6 @@ export async function getAuthCookies(progress: ProgressFn = () => {}): Promise<s
   } finally {
     // lgtm[js/missing-await] — intentional Promise reference comparison for dedup guard
     if (inflightDynamics === promise) inflightDynamics = null;
-  }
-}
-
-export async function getOutlookCookies(progress: ProgressFn = () => {}): Promise<string> {
-  if (cachedOutlookAuth && Date.now() < cachedOutlookAuth.expiresAt - COOKIE_REFRESH_MARGIN_MS) {
-    const minsLeft = Math.round((cachedOutlookAuth.expiresAt - Date.now()) / 60000);
-    progress(`🔑 Using cached Outlook session (~${minsLeft} min remaining)`);
-    return cachedOutlookAuth.cookieHeader;
-  }
-
-  // Check file cache before hitting Playwright
-  const fileCached = loadCachedAuth("outlook");
-  if (fileCached && Date.now() < fileCached.expiresAt - COOKIE_REFRESH_MARGIN_MS) {
-    cachedOutlookAuth = { cookieHeader: fileCached.value, expiresAt: fileCached.expiresAt };
-    const minsLeft = Math.round((fileCached.expiresAt - Date.now()) / 60000);
-    progress(`🔑 Using cached Outlook session (~${minsLeft} min remaining)`);
-    return fileCached.value;
-  }
-
-  // Dedup: if another caller is already refreshing, wait for that result
-  if (inflightOutlook) return await inflightOutlook;
-
-  const promise = (async () => {
-    try {
-      progress("🔐 Extracting Outlook cookies via Playwright...");
-
-      if (!await isAlfredgable()) {
-        throw new Error("Alfred browser not available — it should launch automatically. Try restarting Claude Desktop.");
-      }
-
-      const ctx = await getAlfredContext();
-      const allCookies = await ctx.cookies(OUTLOOK_URLS);
-      if (allCookies.length === 0) {
-        process.stderr.write("[alfred] Playwright auth: no Outlook cookies found — user not logged in\n");
-        throw new Error(
-          "Not logged into Outlook in the Alfred window.\n" +
-          "Log into Outlook in the Alfred window, then retry."
-        );
-      }
-
-      const cookieHeader = allCookies.map(c => `${c.name}=${c.value}`).join("; ");
-      const expiresAt = Math.min(
-        ...allCookies.map(c => (c.expires ?? 0) > 0 ? c.expires! * 1000 : Date.now() + 8 * 60 * 60 * 1000)
-      );
-
-      cachedOutlookAuth = { cookieHeader, expiresAt };
-      saveCachedAuth("outlook", cookieHeader, expiresAt);
-      const minsLeft = Math.round((expiresAt - Date.now()) / 60000);
-      progress(`✅ Outlook cookies acquired — valid for ~${minsLeft} minutes`);
-      // Cookies cached to disk — browser no longer needed; close in 3s
-      scheduleIdleClose(3_000);
-      return cookieHeader;
-    } catch (e) {
-      inflightOutlook = null;
-      throw e;
-    }
-  })();
-
-  inflightOutlook = promise;
-
-  try {
-    return await promise;
-  } finally {
-    // lgtm[js/missing-await] — intentional Promise reference comparison for dedup guard
-    if (inflightOutlook === promise) inflightOutlook = null;
   }
 }
 
